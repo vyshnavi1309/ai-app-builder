@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>AppCraft — Multi-Agent AI App Builder</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; }
+    header { padding: 14px 20px; border-bottom: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; }
+    .badge { font-size: 12px; background: #1e3a8a; color: #93c5fd; padding: 4px 12px; border-radius: 999px; font-weight: 600; }
+    .badge.ok { background: #064e3b; color: #6ee7b7; }
+    .badge.err { background: #7f1d1d; color: #fca5a5; }
+    .grid { display: grid; grid-template-columns: 420px 1fr; gap: 16px; padding: 16px; height: calc(100vh - 58px); }
+    .panel { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 14px; display: flex; flex-direction: column; overflow: hidden; }
+    h3 { margin: 0 0 8px; font-size: 12.5px; color: #93c5fd; text-transform: uppercase; letter-spacing: 0.05em; }
+    textarea { width: 100%; height: 92px; resize: none; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-family: inherit; font-size: 13px; }
+    .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0 10px; }
+    .chip { background: #334155; color: #e2e8f0; border: 1px solid #475569; padding: 4px 9px; border-radius: 999px; font-size: 11px; cursor: pointer; }
+    .chip:hover { background: #475569; }
+    .row { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+    button { padding: 8px 13px; border-radius: 8px; border: none; background: #2563eb; color: white; cursor: pointer; font-weight: 600; font-size: 12.5px; }
+    button.green { background: #059669; }
+    button.slate { background: #475569; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .trace-box { background: #0f172a; border-radius: 8px; padding: 8px; overflow-y: auto; flex: 1; min-height: 120px; margin-bottom: 12px; }
+    .trace-item { font-size: 12px; background: #1e293b; border-left: 3px solid #22c55e; padding: 7px 9px; border-radius: 4px; margin-bottom: 6px; line-height: 1.4; }
+    .trace-item.issues_found, .trace-item.partial { border-left-color: #f59e0b; }
+    .trace-item.error { border-left-color: #ef4444; }
+    pre { margin: 0; background: #0f172a; padding: 10px; border-radius: 8px; font-size: 11.5px; overflow: auto; }
+    #planBox { max-height: 135px; }
+    .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .tabs { display: flex; gap: 6px; }
+    .tab { background: #334155; color: #cbd5e1; padding: 6px 12px; border-radius: 8px; font-size: 12px; font-weight: 600; cursor: pointer; border: none; }
+    .tab.active { background: #2563eb; color: white; }
+    iframe { width: 100%; flex: 1; border: 1px solid #334155; border-radius: 8px; background: white; }
+    #codeView { display: none; flex: 1; overflow: auto; color: #a5f3fc; white-space: pre; }
+  </style>
+</head>
+<body>
+  <header>
+    <div><strong>AppCraft</strong> — Multi-Agent AI App Builder (Planner → Builder → Reviewer → Fixer)</div>
+    <div id="statusBadge" class="badge">Ready</div>
+  </header>
+
+  <div class="grid">
+    <!-- Left Column -->
+    <div class="panel">
+      <h3>Describe Your App (or Change Request)</h3>
+      <textarea id="promptInput" placeholder="Example: Build a personal expense tracker with category filters, monthly summary cards, and an add expense form..."></textarea>
+      <div class="chips">
+        <span class="chip" data-idea="Build a personal Expense Tracker app with category filter, total spent/budget KPI cards, an Add Expense form, delete button, and simple category breakdown bars.">Expense Tracker</span>
+        <span class="chip" data-idea="Build a Study Habit Tracker app with daily habits, completion checkboxes, streak counter, progress bar, category filter, and an Add Habit form.">Habit Tracker</span>
+        <span class="chip" data-idea="Build a Mini Kanban Task Board with To Do, In Progress, and Done columns, priority badges, move left/right buttons, delete, and an Add Task form.">Kanban Board</span>
+      </div>
+      <div class="row">
+        <button id="buildBtn" class="green">Build New App</button>
+        <button id="iterateBtn" disabled>Apply Change to App</button>
+      </div>
+
+      <h3>Agent Pipeline Trace</h3>
+      <div id="traceBox" class="trace-box">
+        <div style="color:#64748b;font-size:12px">Planner → Builder → Reviewer → Auto-Fix steps will appear here live.</div>
+      </div>
+
+      <h3>Live Architecture Plan (JSON)</h3>
+      <pre id="planBox">{}</pre>
+    </div>
+
+    <!-- Right Column -->
+    <div class="panel">
+      <div class="toolbar">
+        <div class="tabs">
+          <button id="previewTab" class="tab active">Live Preview</button>
+          <button id="codeTab" class="tab">Generated Code</button>
+        </div>
+        <button id="downloadBtn" class="slate" disabled>Download .html</button>
+      </div>
+      <iframe id="preview" sandbox="allow-scripts allow-forms"></iframe>
+      <pre id="codeView"></pre>
+    </div>
+  </div>
+
+  <script>
+    let currentHtml = '';
+    let currentPlan = null;
+
+    const promptInput = document.getElementById('promptInput');
+    const buildBtn = document.getElementById('buildBtn');
+    const iterateBtn = document.getElementById('iterateBtn');
+    const downloadBtn = document.getElementById('downloadBtn');
+    const statusBadge = document.getElementById('statusBadge');
+    const traceBox = document.getElementById('traceBox');
+    const planBox = document.getElementById('planBox');
+    const preview = document.getElementById('preview');
+    const codeView = document.getElementById('codeView');
+    const previewTab = document.getElementById('previewTab');
+    const codeTab = document.getElementById('codeTab');
+
+    document.querySelectorAll('.chip').forEach(chip => {
+      chip.onclick = () => { promptInput.value = chip.dataset.idea; };
+    });
+
+    previewTab.onclick = () => {
+      previewTab.classList.add('active');
+      codeTab.classList.remove('active');
+      preview.style.display = 'block';
+      codeView.style.display = 'none';
+    };
+
+    codeTab.onclick = () => {
+      codeTab.classList.add('active');
+      previewTab.classList.remove('active');
+      preview.style.display = 'none';
+      codeView.style.display = 'block';
+    };
+
+    function setBusy(busy, label) {
+      buildBtn.disabled = busy;
+      iterateBtn.disabled = busy || !currentHtml;
+      statusBadge.className = 'badge';
+      statusBadge.textContent = label;
+    }
+
+    function renderTrace(items) {
+      traceBox.innerHTML = items.map(t =>
+        `<div class="trace-item ${t.status}"><strong>${t.agent}</strong> [${t.status} • ${t.duration_ms}ms]<br/>${t.summary}</div>`
+      ).join('');
+    }
+
+    async function runBuild(isIteration) {
+      const prompt = promptInput.value.trim();
+      if (!prompt) return promptInput.focus();
+
+      setBusy(true, isIteration ? 'Agents updating app...' : 'Agents building app...');
+      traceBox.innerHTML = '<div class="trace-item">Running Planner → Builder → Reviewer (+ Auto-Fix if needed)...</div>';
+
+      try {
+        const res = await fetch('/api/build', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            prompt,
+            existing_html: isIteration ? currentHtml : null,
+            existing_plan: isIteration ? currentPlan : null
+          })
+        });
+        const data = await res.json();
+        renderTrace(data.trace || []);
+
+        if (!data.ok) {
+          statusBadge.className = 'badge err';
+          statusBadge.textContent = 'Error — see trace';
+          buildBtn.disabled = false;
+          iterateBtn.disabled = !currentHtml;
+          return;
+        }
+
+        currentHtml = data.html;
+        currentPlan = data.plan;
+        preview.srcdoc = currentHtml;
+        codeView.textContent = currentHtml;
+        planBox.textContent = JSON.stringify(currentPlan, null, 2);
+        downloadBtn.disabled = false;
+
+        statusBadge.className = 'badge ok';
+        statusBadge.textContent = `Built • QA ${data.review.score}/10`;
+      } catch (err) {
+        statusBadge.className = 'badge err';
+        statusBadge.textContent = 'Network Error';
+        traceBox.innerHTML = `<div class="trace-item error">${err}</div>`;
+      } finally {
+        buildBtn.disabled = false;
+        iterateBtn.disabled = !currentHtml;
+      }
+    }
+
+    buildBtn.onclick = () => runBuild(false);
+    iterateBtn.onclick = () => runBuild(true);
+
+    downloadBtn.onclick = () => {
+      if (!currentHtml) return;
+      const slug = (currentPlan?.app_name || 'generated-app').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      const blob = new Blob([currentHtml], { type: 'text/html' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `${slug}.html`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    };
+  </script>
+</body>
+</html>
